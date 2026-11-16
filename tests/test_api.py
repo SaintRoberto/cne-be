@@ -990,7 +990,7 @@ class ApiTestCase(unittest.TestCase):
         )
         self.assertEqual(deleted.status_code, 204)
 
-    def test_list_infrastructures_by_parish_and_type(self):
+    def test_list_infrastructures_by_parish_ignores_type(self):
         with self.app.app_context():
             db.session.execute(
                 text(
@@ -1171,6 +1171,15 @@ class ApiTestCase(unittest.TestCase):
                     "longitud": 0.0,
                     "nombre": "Infraestructura afectada",
                     "tipologia": "Recinto electoral",
+                },
+                {
+                    "direccion": "Calle tres",
+                    "id": 130801010100003,
+                    "institucion": None,
+                    "latitud": -2.0,
+                    "longitud": -80.0,
+                    "nombre": "Otro tipo",
+                    "tipologia": "Bodega",
                 }
             ],
         )
@@ -1204,7 +1213,7 @@ class ApiTestCase(unittest.TestCase):
             "nombre": "NO RECINTO",
             "tipologia": "Sin recinto",
         })
-        self.assertEqual(len(sngr_response.get_json()), 3)
+        self.assertEqual(len(sngr_response.get_json()), 4)
 
     def test_list_event_subtypes_by_event_type(self):
         with self.app.app_context():

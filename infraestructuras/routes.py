@@ -258,7 +258,7 @@ def get_infrastructures_by_parish_and_type(
     parroquia_id: int,
     infraestructura_tipo_id: int,
 ):
-    """Obtener infraestructuras por parroquia y tipo
+    """Obtener todas las infraestructuras de una parroquia
     ---
     tags: [Infraestructuras]
     security:
@@ -272,9 +272,10 @@ def get_infrastructures_by_parish_and_type(
         in: path
         type: integer
         required: true
+        description: Parametro conservado por compatibilidad; no filtra el resultado
     responses:
       200:
-        description: Lista de infraestructuras por parroquia y tipo
+        description: Lista de todas las infraestructuras de la parroquia
         schema:
           type: array
           items:
@@ -292,6 +293,9 @@ def get_infrastructures_by_parish_and_type(
       500:
         description: Esquema incompleto
     """
+    # El tipo permanece en la ruta para no romper clientes existentes, pero el
+    # listado del formulario debe incluir todos los recintos de la parroquia.
+    del infraestructura_tipo_id
     required_columns = {
         "infraestructuras": (
             "id",
@@ -340,12 +344,9 @@ def get_infrastructures_by_parish_and_type(
             i.longitud,
             i.latitud
         FROM infraestructuras i
-        INNER JOIN infraestructura_tipos it
+        LEFT JOIN infraestructura_tipos it
             ON it.id = i.infraestructura_tipo_id
-        WHERE (
-            i.parroquia_id = :parroquia_id
-            AND i.infraestructura_tipo_id = :infraestructura_tipo_id
-        )
+        WHERE i.parroquia_id = :parroquia_id
         OR (
             :include_no_venue = TRUE
             AND i.id = :no_venue_infrastructure_id
@@ -357,7 +358,6 @@ def get_infrastructures_by_parish_and_type(
         query,
         {
             "parroquia_id": parroquia_id,
-            "infraestructura_tipo_id": infraestructura_tipo_id,
             "include_no_venue": include_no_venue,
             "no_venue_infrastructure_id": NO_VENUE_INFRASTRUCTURE_ID,
         },
