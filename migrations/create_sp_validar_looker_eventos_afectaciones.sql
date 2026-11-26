@@ -78,7 +78,9 @@ BEGIN
             ON eae.id = e.evento_atencion_estado_id
         LEFT JOIN afectacion_variable_registros AS avr
             ON avr.evento_id = e.id
-        WHERE ($1 IS NULL OR e.provincia_id = $1)
+            AND avr.activo IS TRUE
+        WHERE e.activo IS TRUE
+            AND ($1 IS NULL OR e.provincia_id = $1)
         GROUP BY
             e.id,
             p.nombre,

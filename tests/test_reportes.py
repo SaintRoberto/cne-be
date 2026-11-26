@@ -36,7 +36,8 @@ class LookerStudioReportTestCase(unittest.TestCase):
                         evento_fecha TIMESTAMP,
                         latitud NUMERIC(15, 12),
                         longitud NUMERIC(15, 12),
-                        modificacion TIMESTAMP
+                        modificacion TIMESTAMP,
+                        activo BOOLEAN NOT NULL DEFAULT 1
                     )
                     """
                 )
@@ -59,7 +60,8 @@ class LookerStudioReportTestCase(unittest.TestCase):
                         evento_id INTEGER NOT NULL,
                         afectacion_variable_id INTEGER NOT NULL,
                         cantidad INTEGER NOT NULL,
-                        creacion TIMESTAMP
+                        creacion TIMESTAMP,
+                        activo BOOLEAN NOT NULL DEFAULT 1
                     )
                     """
                 )
@@ -74,7 +76,8 @@ class LookerStudioReportTestCase(unittest.TestCase):
                             evento_fecha,
                             latitud,
                             longitud,
-                            modificacion
+                            modificacion,
+                            activo
                         )
                     VALUES
                         (
@@ -83,7 +86,8 @@ class LookerStudioReportTestCase(unittest.TestCase):
                             '2026-11-01 00:00:00-05:00',
                             -0.250123,
                             -79.16583,
-                            '2026-11-05 15:19:36.449466-05:00'
+                            '2026-11-05 15:19:36.449466-05:00',
+                            1
                         ),
                         (
                             20,
@@ -91,7 +95,17 @@ class LookerStudioReportTestCase(unittest.TestCase):
                             '2026-11-02 11:30:00',
                             NULL,
                             NULL,
-                            '2026-11-05 11:30:00'
+                            '2026-11-05 11:30:00',
+                            1
+                        ),
+                        (
+                            30,
+                            2,
+                            '2026-11-03 12:00:00',
+                            NULL,
+                            NULL,
+                            '2026-11-05 12:00:00',
+                            0
                         )
                     """
                 )
@@ -111,11 +125,13 @@ class LookerStudioReportTestCase(unittest.TestCase):
                 text(
                     """
                     INSERT INTO afectacion_variable_registros
-                        (id, evento_id, afectacion_variable_id, cantidad, creacion)
+                        (id, evento_id, afectacion_variable_id, cantidad, creacion, activo)
                     VALUES
-                        (1, 10, 1, 5, '2026-09-28 10:00:52.181237-05:00'),
-                        (2, 20, 23, 90, NULL),
-                        (3, 10, 1, 12, '2026-10-01 08:30:00-05:00')
+                        (1, 10, 1, 5, '2026-09-28 10:00:52.181237-05:00', 1),
+                        (2, 20, 23, 90, NULL, 1),
+                        (3, 10, 1, 12, '2026-10-01 08:30:00-05:00', 1),
+                        (4, 10, 1, 100, '2026-10-02 08:30:00-05:00', 0),
+                        (5, 30, 1, 200, '2026-10-03 08:30:00-05:00', 0)
                     """
                 )
             )
@@ -151,6 +167,7 @@ class LookerStudioReportTestCase(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         records = response.get_json()
+        self.assertEqual([record["id"] for record in records], [1, 2, 3])
         self.assertEqual(
             records[0]["afectacion_variable_nombre"], "Personas afectadas"
         )

@@ -633,6 +633,8 @@ def _make_list(table_name: str, label: str):
                     table.c.fecha_fin >= func.now(),
                 ),
             )
+        elif table_name == "afectacion_variable_registros" and "activo" in table.c:
+            statement = statement.where(table.c.activo == true())
         filter_name = {"provincias": "provincia_id"}.get(table_name)
         if filter_name is not None:
             item_id, error_response = _integer_query_arg(filter_name)
@@ -721,7 +723,7 @@ def list_affectation_records_for_looker_studio():
         return jsonify(error="Fuente de datos no disponible"), 503
 
     order_column = records.c.id if "id" in records.c else next(iter(records.c))
-    rows = db.session.execute(
+    statement = (
         select(records)
         .outerjoin(
             variables,
@@ -731,13 +733,18 @@ def list_affectation_records_for_looker_studio():
             variables.c.nombre.label("afectacion_variable_nombre")
         )
         .order_by(order_column)
-    ).mappings().all()
+    )
+    if "activo" in records.c:
+        statement = statement.where(records.c.activo == true())
+    rows = db.session.execute(statement).mappings().all()
     return jsonify([_affectation_row_for_looker_studio(dict(row)) for row in rows])
 
 
 def _select_events_with_relations():
     events = _get_table("eventos")
     statement = select(events)
+    if "activo" in events.c:
+        statement = statement.where(events.c.activo == true())
     inspector = inspect(db.engine)
 
     for table_name, foreign_key_name, response_prefix in EVENT_LOOKUPS:
@@ -928,7 +935,7 @@ def list_events_for_looker_studio():
     affectations_by_event: dict[Any, dict[str, int | float]] = {}
     event_ids = [event["id"] for event in event_rows]
     if event_ids:
-        affectation_rows = db.session.execute(
+        affectation_statement = (
             select(
                 affectation_records.c.evento_id,
                 affectation_records.c.afectacion_variable_id,
@@ -939,7 +946,12 @@ def list_events_for_looker_studio():
                 affectation_records.c.evento_id,
                 affectation_records.c.afectacion_variable_id,
             )
-        ).mappings().all()
+        )
+        if "activo" in affectation_records.c:
+            affectation_statement = affectation_statement.where(
+                affectation_records.c.activo == true()
+            )
+        affectation_rows = db.session.execute(affectation_statement).mappings().all()
         for affectation_row in affectation_rows:
             column_name = affectation_columns.get(
                 affectation_row["afectacion_variable_id"]
@@ -1315,6 +1327,8 @@ def _make_list_event_affectations_summary_by_province():
 
         event_join_conditions = [events.c.provincia_id == provinces.c.id]
         event_filters = []
+        if "activo" in events.c:
+            event_filters.append(events.c.activo == true())
         if emergencia_id is not None:
             event_filters.append(events.c.emergencia_id == emergencia_id)
         if provincia_id is not None:
@@ -1699,6 +1713,8 @@ def _make_list_affectation_records_for_variables():
             events.c.provincia_id == provincia_id,
             events.c.canton_id == canton_id,
         ]
+        if "activo" in events.c:
+            filters.append(events.c.activo == true())
         filters.extend(variable_scope_filters)
 
         statement = (
@@ -1728,6 +1744,11 @@ def _make_list_affectation_records_for_variables():
                     and_(
                         records.c.evento_id == events.c.id,
                         records.c.afectacion_variable_id == variables.c.id,
+                        *(
+                            (records.c.activo == true(),)
+                            if "activo" in records.c
+                            else ()
+                        ),
                     ),
                 )
             )
@@ -1837,10 +1858,11 @@ def _make_list_affectation_records_by_event():
             ), 500
 
         order_column = table.c.id if "id" in table.c else next(iter(table.c))
+        filters = [event_column == evento_id]
+        if "activo" in table.c:
+            filters.append(table.c.activo == true())
         rows = db.session.execute(
-            select(table)
-            .where(event_column == evento_id)
-            .order_by(order_column)
+            select(table).where(*filters).order_by(order_column)
         ).mappings().all()
         return jsonify([_row_to_dict(dict(row)) for row in rows])
 

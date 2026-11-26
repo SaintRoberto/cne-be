@@ -14,3 +14,5 @@ htmlcov/
 *.log
 instance/
 .playwright-mcp/
+comparacion_recintos_2027
+outputs/simulacro_coe2025_recursos
