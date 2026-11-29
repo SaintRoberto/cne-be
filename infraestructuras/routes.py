@@ -243,7 +243,10 @@ def get_infrastructures_by_type(infraestructura_tipo_id: int):
     """
     items = db.session.scalars(
         select(Infraestructura)
-        .where(Infraestructura.infraestructura_tipo_id == infraestructura_tipo_id)
+        .where(
+            Infraestructura.infraestructura_tipo_id == infraestructura_tipo_id,
+            Infraestructura.activo.is_(True),
+        )
         .order_by(Infraestructura.id)
     ).all()
     return jsonify([_infrastructure_list_item(item) for item in items])
@@ -305,6 +308,7 @@ def get_infrastructures_by_parish_and_type(
             "latitud",
             "parroquia_id",
             "infraestructura_tipo_id",
+            "activo",
         ),
         "infraestructura_tipos": ("id", "nombre"),
     }
@@ -346,10 +350,13 @@ def get_infrastructures_by_parish_and_type(
         FROM infraestructuras i
         LEFT JOIN infraestructura_tipos it
             ON it.id = i.infraestructura_tipo_id
-        WHERE i.parroquia_id = :parroquia_id
-        OR (
-            :include_no_venue = TRUE
-            AND i.id = :no_venue_infrastructure_id
+        WHERE i.activo IS TRUE
+        AND (
+            i.parroquia_id = :parroquia_id
+            OR (
+                :include_no_venue = TRUE
+                AND i.id = :no_venue_infrastructure_id
+            )
         )
         ORDER BY i.id
         """

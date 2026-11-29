@@ -633,7 +633,10 @@ def _make_list(table_name: str, label: str):
                     table.c.fecha_fin >= func.now(),
                 ),
             )
-        elif table_name == "afectacion_variable_registros" and "activo" in table.c:
+        elif (
+            table_name in {"infraestructuras", "afectacion_variable_registros"}
+            and "activo" in table.c
+        ):
             statement = statement.where(table.c.activo == true())
         filter_name = {"provincias": "provincia_id"}.get(table_name)
         if filter_name is not None:
