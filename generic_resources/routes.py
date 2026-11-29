@@ -63,6 +63,7 @@ RESOURCES = [
 ]
 
 AUDIT_COLUMNS = {"creador", "creacion", "modificador", "modificacion"}
+ADMIN_USER_ALIASES = {"admin", "administrador"}
 DPA_WIDTHS = {
     "provincias": 2,
     "cantones": 5,
@@ -612,6 +613,19 @@ def _with_audit_fields(data: dict[str, Any], table: Table, *, creating: bool) ->
     if "modificacion" in table.c:
         values["modificacion"] = now
     return values
+
+
+def _is_event_type_admin() -> bool:
+    username = str(getattr(g.current_user, "usuario", "") or "").strip().casefold()
+    return username in ADMIN_USER_ALIASES
+
+
+def _event_type_admin_error(table_name: str):
+    """Protege las mutaciones de tipos de evento aunque se invoque la API directamente."""
+    if table_name != "evento_tipos" or _is_event_type_admin():
+        return None
+
+    return jsonify(error="Solo el usuario administrador puede modificar los tipos de evento"), 403
 
 
 def _handle_integrity_error() -> tuple[Any, int]:
@@ -1586,10 +1600,21 @@ def _make_list_event_types_by_institution():
             ), 500
 
         order_column = table.c.id if "id" in table.c else next(iter(table.c))
+        include_inactive = request.args.get("incluir_inactivos", "").strip().lower() in {
+            "1",
+            "true",
+            "si",
+        }
+        if include_inactive and not _is_event_type_admin():
+            return jsonify(error="Solo el usuario administrador puede consultar tipos inactivos"), 403
+
+        conditions = [institution_column == institucion_id]
+        active_column = table.c.get("activo")
+        if active_column is not None and not include_inactive:
+            conditions.append(active_column == true())
+
         rows = db.session.execute(
-            select(table)
-            .where(institution_column == institucion_id)
-            .order_by(order_column)
+            select(table).where(*conditions).order_by(order_column)
         ).mappings().all()
         return jsonify([_row_to_dict(dict(row)) for row in rows])
 
@@ -2144,6 +2169,10 @@ def _request_schema_doc(table_name: str, *, partial: bool) -> str:
 def _make_create(table_name: str, label: str):
     @jwt_required
     def create_item():
+        authorization_error = _event_type_admin_error(table_name)
+        if authorization_error:
+            return authorization_error
+
         table = _get_table(table_name)
         data, error = _load_payload(table, partial=False)
         if error:
@@ -2217,6 +2246,10 @@ def _make_get(table_name: str, label: str):
 def _make_update(table_name: str, label: str):
     @jwt_required
     def update_item(item_id: int):
+        authorization_error = _event_type_admin_error(table_name)
+        if authorization_error:
+            return authorization_error
+
         table = _get_table(table_name)
         exists = db.session.execute(select(table.c.id).where(table.c.id == item_id)).first()
         if exists is None:
@@ -2269,6 +2302,10 @@ def _make_update(table_name: str, label: str):
 def _make_delete(table_name: str, label: str):
     @jwt_required
     def delete_item(item_id: int):
+        authorization_error = _event_type_admin_error(table_name)
+        if authorization_error:
+            return authorization_error
+
         table = _get_table(table_name)
         exists = db.session.execute(select(table.c.id).where(table.c.id == item_id)).first()
         if exists is None:

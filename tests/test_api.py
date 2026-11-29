@@ -1259,7 +1259,8 @@ class ApiTestCase(unittest.TestCase):
                     CREATE TABLE IF NOT EXISTS evento_tipos (
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
                         institucion_id INTEGER NOT NULL,
-                        nombre VARCHAR(100) NOT NULL
+                        nombre VARCHAR(100) NOT NULL,
+                        activo BOOLEAN DEFAULT 1
                     )
                     """
                 )
@@ -1268,11 +1269,12 @@ class ApiTestCase(unittest.TestCase):
             db.session.execute(
                 text(
                     """
-                    INSERT INTO evento_tipos (institucion_id, nombre)
+                    INSERT INTO evento_tipos (institucion_id, nombre, activo)
                     VALUES
-                        (10, 'Inundacion'),
-                        (20, 'Incendio'),
-                        (10, 'Deslizamiento')
+                        (10, 'Inundacion', 1),
+                        (20, 'Incendio', 1),
+                        (10, 'Deslizamiento', 1),
+                        (10, 'Simulacro inactivo', 0)
                     """
                 )
             )
@@ -1289,6 +1291,56 @@ class ApiTestCase(unittest.TestCase):
             [tipo["nombre"] for tipo in response.get_json()],
             ["Inundacion", "Deslizamiento"],
         )
+
+        response_with_inactive = self.client.get(
+            "/api/evento-tipos/institucion/10?incluir_inactivos=true",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(response_with_inactive.status_code, 200)
+        self.assertEqual(
+            [tipo["nombre"] for tipo in response_with_inactive.get_json()],
+            ["Inundacion", "Deslizamiento", "Simulacro inactivo"],
+        )
+
+    def test_only_admin_can_modify_event_types(self):
+        with self.app.app_context():
+            db.session.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS evento_tipos (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        institucion_id INTEGER NOT NULL,
+                        nombre VARCHAR(100) NOT NULL,
+                        activo BOOLEAN DEFAULT 1
+                    )
+                    """
+                )
+            )
+            db.session.commit()
+
+        admin_token = self.register().get_json()["token"]
+        created = self.client.post(
+            "/api/evento-tipos",
+            headers={"Authorization": admin_token},
+            json={"institucion_id": 999, "nombre": "Tipo administrado"},
+        )
+        self.assertEqual(created.status_code, 201)
+
+        operator_token = self.client.post(
+            "/api/usuarios/register",
+            json={
+                "institucion_id": 999,
+                "usuario": "operador",
+                "correo": "operador@example.com",
+                "clave": "ClaveSegura123",
+            },
+        ).get_json()["token"]
+        forbidden = self.client.patch(
+            f"/api/evento-tipos/{created.get_json()['id']}",
+            headers={"Authorization": operator_token},
+            json={"activo": False},
+        )
+        self.assertEqual(forbidden.status_code, 403)
 
     def test_list_affectation_variables_for_events(self):
         with self.app.app_context():
