@@ -32,6 +32,11 @@ CODE_WIDTHS = {
     "COD_PARROQUIA": 4,
     "COD_ZONA": 2,
 }
+ADMIN_ALIASES = {"admin", "administrador"}
+
+
+def _current_user_is_admin() -> bool:
+    return str(g.current_user.usuario or "").strip().casefold() in ADMIN_ALIASES
 
 
 class ImportValidationError(ValueError):
@@ -182,6 +187,9 @@ def import_locations():
       401:
         description: Token ausente o invalido.
     """
+    if not _current_user_is_admin():
+        return jsonify(error="Solo el usuario administrador puede importar el maestro DPA"), 403
+
     upload = request.files.get("archivo")
     if upload is None or not upload.filename:
         return jsonify(error="Debe adjuntar el archivo CSV en el campo 'archivo'"), 400

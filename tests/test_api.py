@@ -299,6 +299,91 @@ class ApiTestCase(unittest.TestCase):
         self.assertEqual(filtered_list.status_code, 200)
         self.assertEqual(filtered_list.get_json(), provincias)
 
+    def test_admin_can_create_dpa_hierarchy_and_operator_cannot_modify_it(self):
+        admin_token = self.register().get_json()["token"]
+        admin_headers = {"Authorization": admin_token}
+
+        province = self.client.post(
+            "/api/provincias",
+            headers=admin_headers,
+            json={"dpa": "24", "nombre": "PROVINCIA PRUEBA", "activo": True},
+        )
+        self.assertEqual(province.status_code, 201)
+
+        canton = self.client.post(
+            "/api/cantones",
+            headers=admin_headers,
+            json={
+                "provincia_id": 24,
+                "dpa": "24001",
+                "nombre": "CANTON PRUEBA",
+                "activo": True,
+            },
+        )
+        self.assertEqual(canton.status_code, 201)
+
+        invalid_canton = self.client.post(
+            "/api/cantones",
+            headers=admin_headers,
+            json={
+                "provincia_id": 24,
+                "dpa": "23001",
+                "nombre": "CANTON AJENO",
+                "activo": True,
+            },
+        )
+        self.assertEqual(invalid_canton.status_code, 400)
+
+        parish = self.client.post(
+            "/api/parroquias",
+            headers=admin_headers,
+            json={
+                "provincia_id": 24,
+                "canton_id": 24001,
+                "dpa": "240010001",
+                "nombre": "PARROQUIA PRUEBA",
+                "activo": True,
+            },
+        )
+        self.assertEqual(parish.status_code, 201)
+
+        zone = self.client.post(
+            "/api/zonas",
+            headers=admin_headers,
+            json={
+                "provincia_id": 24,
+                "canton_id": 24001,
+                "parroquia_id": 240010001,
+                "dpa": "24001000101",
+                "nombre": "ZONA PRUEBA",
+                "activo": True,
+            },
+        )
+        self.assertEqual(zone.status_code, 201)
+
+        operator_token = self.client.post(
+            "/api/usuarios/register",
+            json={
+                "institucion_id": 999,
+                "usuario": "operador-dpa",
+                "correo": "operador-dpa@example.com",
+                "clave": "ClaveSegura123",
+            },
+        ).get_json()["token"]
+        forbidden = self.client.post(
+            "/api/provincias",
+            headers={"Authorization": operator_token},
+            json={"dpa": "25", "nombre": "NO AUTORIZADA"},
+        )
+        self.assertEqual(forbidden.status_code, 403)
+
+        forbidden_import = self.client.post(
+            "/api/ubicaciones/importar",
+            headers={"Authorization": operator_token},
+            data={"archivo": (io.BytesIO(b"contenido"), "maestro.csv")},
+        )
+        self.assertEqual(forbidden_import.status_code, 403)
+
     def test_emergencias_crud_and_list_only_active(self):
         token = self.register().get_json()["token"]
         headers = {"Authorization": f"Bearer {token}"}

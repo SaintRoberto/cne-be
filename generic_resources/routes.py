@@ -64,6 +64,8 @@ RESOURCES = [
 
 AUDIT_COLUMNS = {"creador", "creacion", "modificador", "modificacion"}
 ADMIN_USER_ALIASES = {"admin", "administrador"}
+DPA_TABLES = {"provincias", "cantones", "parroquias", "zonas"}
+ADMIN_MANAGED_TABLES = DPA_TABLES | {"evento_tipos"}
 DPA_WIDTHS = {
     "provincias": 2,
     "cantones": 5,
@@ -615,17 +617,53 @@ def _with_audit_fields(data: dict[str, Any], table: Table, *, creating: bool) ->
     return values
 
 
-def _is_event_type_admin() -> bool:
+def _is_admin_user() -> bool:
     username = str(getattr(g.current_user, "usuario", "") or "").strip().casefold()
     return username in ADMIN_USER_ALIASES
 
 
-def _event_type_admin_error(table_name: str):
-    """Protege las mutaciones de tipos de evento aunque se invoque la API directamente."""
-    if table_name != "evento_tipos" or _is_event_type_admin():
+def _admin_managed_resource_error(table_name: str):
+    """Protege los catalogos administrables aunque se invoque la API directamente."""
+    if table_name not in ADMIN_MANAGED_TABLES or _is_admin_user():
         return None
 
-    return jsonify(error="Solo el usuario administrador puede modificar los tipos de evento"), 403
+    return jsonify(error="Solo el usuario administrador puede modificar este catalogo"), 403
+
+
+def _validate_dpa_hierarchy(table: Table, data: dict[str, Any]):
+    if table.name not in DPA_TABLES:
+        return None
+
+    dpa = str(data.get("dpa", ""))
+    expected_width = DPA_WIDTHS[table.name]
+    if len(dpa) != expected_width:
+        return jsonify(error=f"El codigo DPA debe tener {expected_width} digitos"), 400
+
+    parent_specs = {
+        "cantones": ("provincias", "provincia_id"),
+        "parroquias": ("cantones", "canton_id"),
+        "zonas": ("parroquias", "parroquia_id"),
+    }
+    parent_spec = parent_specs.get(table.name)
+    if parent_spec is None:
+        return None
+
+    parent_table_name, parent_field = parent_spec
+    parent_table = _get_table(parent_table_name)
+    parent_id = data.get(parent_field)
+    parent = db.session.execute(
+        select(parent_table).where(parent_table.c.id == parent_id)
+    ).mappings().first()
+    if parent is None:
+        return jsonify(error="El registro DPA padre seleccionado no existe"), 400
+    if not dpa.startswith(str(parent["dpa"])):
+        return jsonify(error="El codigo DPA no corresponde al registro padre seleccionado"), 400
+
+    if table.name in {"parroquias", "zonas"} and parent.get("provincia_id") != data.get("provincia_id"):
+        return jsonify(error="La provincia no corresponde a la jerarquia seleccionada"), 400
+    if table.name == "zonas" and parent.get("canton_id") != data.get("canton_id"):
+        return jsonify(error="El canton no corresponde a la jerarquia seleccionada"), 400
+    return None
 
 
 def _handle_integrity_error() -> tuple[Any, int]:
@@ -652,6 +690,16 @@ def _make_list(table_name: str, label: str):
             and "activo" in table.c
         ):
             statement = statement.where(table.c.activo == true())
+        elif table_name in DPA_TABLES and "activo" in table.c:
+            include_inactive = request.args.get("incluir_inactivos", "").strip().lower() in {
+                "1",
+                "true",
+                "si",
+            }
+            if include_inactive and not _is_admin_user():
+                return jsonify(error="Solo el usuario administrador puede consultar registros inactivos"), 403
+            if not include_inactive:
+                statement = statement.where(table.c.activo == true())
         filter_name = {"provincias": "provincia_id"}.get(table_name)
         if filter_name is not None:
             item_id, error_response = _integer_query_arg(filter_name)
@@ -1488,10 +1536,11 @@ def _make_list_by_foreign_key(
 
         parent_id = path_parameters[path_parameter_name]
         order_column = table.c.id if "id" in table.c else next(iter(table.c))
+        conditions = [foreign_key_column == parent_id]
+        if "activo" in table.c:
+            conditions.append(table.c.activo == true())
         rows = db.session.execute(
-            select(table)
-            .where(foreign_key_column == parent_id)
-            .order_by(order_column)
+            select(table).where(*conditions).order_by(order_column)
         ).mappings().all()
         return jsonify([_row_to_dict(dict(row)) for row in rows])
 
@@ -1605,7 +1654,7 @@ def _make_list_event_types_by_institution():
             "true",
             "si",
         }
-        if include_inactive and not _is_event_type_admin():
+        if include_inactive and not _is_admin_user():
             return jsonify(error="Solo el usuario administrador puede consultar tipos inactivos"), 403
 
         conditions = [institution_column == institucion_id]
@@ -2169,7 +2218,7 @@ def _request_schema_doc(table_name: str, *, partial: bool) -> str:
 def _make_create(table_name: str, label: str):
     @jwt_required
     def create_item():
-        authorization_error = _event_type_admin_error(table_name)
+        authorization_error = _admin_managed_resource_error(table_name)
         if authorization_error:
             return authorization_error
 
@@ -2177,6 +2226,10 @@ def _make_create(table_name: str, label: str):
         data, error = _load_payload(table, partial=False)
         if error:
             return error
+
+        hierarchy_error = _validate_dpa_hierarchy(table, data)
+        if hierarchy_error:
+            return hierarchy_error
 
         values = _with_audit_fields(data, table, creating=True)
         try:
@@ -2246,7 +2299,7 @@ def _make_get(table_name: str, label: str):
 def _make_update(table_name: str, label: str):
     @jwt_required
     def update_item(item_id: int):
-        authorization_error = _event_type_admin_error(table_name)
+        authorization_error = _admin_managed_resource_error(table_name)
         if authorization_error:
             return authorization_error
 
@@ -2302,7 +2355,7 @@ def _make_update(table_name: str, label: str):
 def _make_delete(table_name: str, label: str):
     @jwt_required
     def delete_item(item_id: int):
-        authorization_error = _event_type_admin_error(table_name)
+        authorization_error = _admin_managed_resource_error(table_name)
         if authorization_error:
             return authorization_error
 
